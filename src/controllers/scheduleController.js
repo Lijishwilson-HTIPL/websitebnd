@@ -8,8 +8,16 @@ import vTigerClient from "../utils/vTigerClient.js";
 import frappeCrmClient from "../utils/frappeCrmClient.js";
 import { createMeetLink } from "../utils/googleMeetClient.js";
 
+// Author: Lijish Wilson S - 2026-05-06
+// Description: Extracts the CRM lead name from token lead data using multiple possible field names
+// Linked with <-> submitBooking
+
 const extractCrmLeadName = (leadData) =>
   leadData?.crmLeadName || leadData?.leadName || leadData?.lead_name || leadData?.name || null;
+
+// Author: Lijish Wilson S - 2026-05-06
+// Description: Renders the legacy server-side HTML scheduling page, gated by a valid token in the query string
+// Linked with <-> scheduleTokenMysql <-> scheduleTemplate
 
 export const renderSchedulePage = async (req, res) => {
   const token = req.query.t;
@@ -32,6 +40,10 @@ export const renderSchedulePage = async (req, res) => {
   res.send(html);
 };
 
+// Author: Lijish Wilson S - 2026-05-06
+// Description: Validates a scheduling token and returns the associated lead data for the frontend scheduling UI
+// Linked with <-> scheduleTokenMysql
+
 export const getTokenInfo = async (req, res) => {
   const { token } = req.query;
 
@@ -42,8 +54,8 @@ export const getTokenInfo = async (req, res) => {
   const validation = await validateScheduleToken(token);
 
   if (!validation.valid) {
-    return res.status(410).json({ 
-      success: false, 
+    return res.status(410).json({
+      success: false,
       error: validation.error,
       type: validation.error.includes('expired') ? 'expired' : 'invalid'
     });
@@ -54,6 +66,11 @@ export const getTokenInfo = async (req, res) => {
     data: validation.data.leadData
   });
 };
+
+// Author: Lijish Wilson S - 2026-05-06
+// Description: Processes a meeting booking — validates the token, books the slot, creates a Meet link,
+//              pushes to CRM, and sends a confirmation email with iCal attachment
+// Linked with <-> scheduleTokenMysql <-> googleMeetClient <-> frappeCrmClient <-> vTigerClient <-> emailService <-> icalGenerator
 
 export const submitBooking = async (req, res) => {
   try {
@@ -173,6 +190,22 @@ export const submitBooking = async (req, res) => {
       } catch (eventErr) {
         logger.warn({ err: eventErr.message }, "⚠️ Failed to add Event to CRM Lead");
       }
+
+      try {
+        await frappeCrmClient.createCrmTask(crmLeadName, {
+          date,
+          time,
+          duration,
+          topic,
+          joinLink,
+          timezone: locationMetadata?.timezone || "America/New_York",
+          name,
+          email,
+        });
+        logger.info({ crmLeadName }, "✅ CRM Task created for meeting");
+      } catch (taskErr) {
+        logger.warn({ err: taskErr.message }, "⚠️ Failed to create CRM Task for meeting");
+      }
     }
 
     // Generate iCal event
@@ -216,6 +249,10 @@ export const submitBooking = async (req, res) => {
     res.status(500).json({ success: false, error: 'Internal server error' });
   }
 };
+
+// Author: Lijish Wilson S - 2026-05-06
+// Description: Returns all time slots for a requested future date, each marked as available or booked
+// Linked with <-> scheduleTokenMysql <-> ScheduleManager (frontend)
 
 export const getAvailableSlots = async (req, res) => {
   const { date } = req.query;

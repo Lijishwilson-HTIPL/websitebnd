@@ -12,6 +12,10 @@ const referralToSource = {
   "Other": "Other",
 };
 
+// Author: Lijish Wilson S - 2026-05-06
+// Description: Creates an FCRM Note linked to a CRM Lead in Frappe
+// Linked with <-> createLead <-> createMeetingNote
+
 async function createNote(leadName, { title, content }) {
   const payload = {
     title: title || "Lead Note",
@@ -37,13 +41,13 @@ async function createNote(leadName, { title, content }) {
   return await response.json();
 }
 
+// Author: Lijish Wilson S - 2026-05-06
+// Description: Builds HTML note content from contact form data for storage in Frappe CRM
+// Linked with <-> createLead
+
 function buildLeadNoteFromForm(form) {
   const lines = [
-    form.message        ? `<p><strong>Message:</strong><br>${form.message}</p>` : "",
-    form.interest       ? `<p><strong>Primary Interest:</strong> ${form.interest}</p>` : "",
-    form.contactPreference ? `<p><strong>Preferred Contact:</strong> ${form.contactPreference}</p>` : "",
-    form.referral       ? `<p><strong>How They Found Us:</strong> ${form.referral}</p>` : "",
-    form.notes          ? `<p><strong>Additional Notes:</strong><br>${form.notes}</p>` : "",
+    form.notes ? `<p><strong>Additional Notes:</strong><br>${form.notes}</p>` : "",
   ].filter(Boolean).join("\n");
 
   return {
@@ -51,6 +55,10 @@ function buildLeadNoteFromForm(form) {
     content: lines,
   };
 }
+
+// Author: Lijish Wilson S - 2026-05-06
+// Description: Composes and saves a follow-up email draft as a Communication record linked to a CRM Lead in Frappe
+// Linked with <-> leadController
 
 async function createEmailDraft(leadName, form) {
   const firstName = form.firstName || form.firstname || form.fname || "";
@@ -121,6 +129,10 @@ ${message ? `<p>You mentioned: <em>"${message}"</em></p><p>We have relevant expe
   return await response.json();
 }
 
+// Author: Lijish Wilson S - 2026-05-06
+// Description: Creates a CRM Lead in Frappe from contact form data, then attaches a note with full form details
+// Linked with <-> leadController <-> createNote <-> buildLeadNoteFromForm
+
 async function createLead(form) {
   const firstName = form.firstName || form.firstname || form.fname || "";
   const lastName = form.lastName || form.lastname || form.lname || "";
@@ -139,6 +151,10 @@ async function createLead(form) {
     job_title: form.role || "",
     industry: form.orgType || "",
     ...(includeSource && source ? { source } : {}),
+    ...(form.message           ? { website_message: form.message } : {}),
+    ...(form.interest          ? { primary_interest: form.interest } : {}),
+    ...(form.contactPreference ? { preferred_contact: form.contactPreference } : {}),
+    ...(form.referral          ? { how_found_us: form.referral } : {}),
   });
 
   let response = await fetch(`${getFrappeUrl()}/api/resource/CRM Lead`, {
@@ -172,7 +188,7 @@ async function createLead(form) {
   const leadName = data?.data?.name;
   logger.info({ name: leadName }, "✅ Lead created in Frappe CRM");
 
-  if (leadName) {
+  if (leadName && form.notes) {
     try {
       await createNote(leadName, buildLeadNoteFromForm(form));
       logger.info({ leadName }, "✅ Note created in Frappe CRM");
@@ -183,6 +199,10 @@ async function createLead(form) {
 
   return data;
 }
+
+// Author: Lijish Wilson S - 2026-05-06
+// Description: Creates a meeting note on a CRM Lead with booking details such as date, time, and join link
+// Linked with <-> leadController <-> scheduleController
 
 async function createMeetingNote(leadName, booking) {
   const { date, time, duration, topic, joinLink, timezone, source } = booking;
@@ -215,6 +235,10 @@ async function createMeetingNote(leadName, booking) {
   return await response.json();
 }
 
+// Author: Lijish Wilson S - 2026-05-06
+// Description: Converts a 12-hour time string (e.g. "02:30 PM") to 24-hour format (e.g. "14:30:00")
+// Linked with <-> createEvent <-> createCrmTask
+
 function to24h(time12) {
   const m = String(time12).trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i);
   if (!m) return "00:00:00";
@@ -226,12 +250,20 @@ function to24h(time12) {
   return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:00`;
 }
 
+// Author: Lijish Wilson S - 2026-05-06
+// Description: Adds a number of minutes to a date + 24h time string and returns the result as a Frappe datetime string
+// Linked with <-> createEvent
+
 function addMinutesToDateTime(date, time24, minutes) {
   const d = new Date(`${date}T${time24}`);
   d.setMinutes(d.getMinutes() + Number(minutes || 0));
   const pad = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:00`;
 }
+
+// Author: Lijish Wilson S - 2026-05-06
+// Description: Creates a Frappe Event linked to a CRM Lead with meeting start/end times and participant details
+// Linked with <-> leadController <-> scheduleController <-> to24h <-> addMinutesToDateTime
 
 async function createEvent(leadName, booking) {
   const { date, time, duration, topic, joinLink, timezone, name, email } = booking;
@@ -255,8 +287,10 @@ async function createEvent(leadName, booking) {
     event_type: "Private",
     all_day: 0,
     description,
+    reference_doctype: leadName ? "CRM Lead" : null,
+    reference_docname: leadName || null,
     event_participants: leadName
-      ? [{ reference_doctype: "CRM Lead", reference_docname: leadName }]
+      ? [{ doctype: "Event Participants", reference_doctype: "CRM Lead", reference_docname: leadName }]
       : [],
   };
 
@@ -272,6 +306,50 @@ async function createEvent(leadName, booking) {
   }
   return await response.json();
 }
+
+// Author: Lijish Wilson S - 2026-05-06
+// Description: Creates a CRM Task linked to a CRM Lead as a follow-up action for a scheduled meeting
+// Linked with <-> leadController <-> scheduleController <-> to24h
+
+async function createCrmTask(leadName, booking) {
+  const { date, time, duration, topic, joinLink, timezone, name, email } = booking;
+  const time24 = to24h(time);
+  const dueDate = `${date} ${time24}`;
+
+  const description = [
+    topic ? `<p><strong>Topic:</strong> ${topic}</p>` : "",
+    name ? `<p><strong>With:</strong> ${name}${email ? ` (${email})` : ""}</p>` : "",
+    timezone ? `<p><strong>Timezone:</strong> ${timezone}</p>` : "",
+    duration ? `<p><strong>Duration:</strong> ${duration} min</p>` : "",
+    joinLink ? `<p><strong>Join:</strong> <a href="${joinLink}">${joinLink}</a></p>` : "",
+  ].filter(Boolean).join("\n");
+
+  const payload = {
+    title: topic ? `${topic}${name ? ` — ${name}` : ""}` : `Meeting${name ? ` — ${name}` : ""}`,
+    status: "Todo",
+    priority: "Medium",
+    due_date: dueDate,
+    description,
+    reference_doctype: "CRM Lead",
+    reference_docname: leadName,
+  };
+
+  const response = await fetch(`${getFrappeUrl()}/api/resource/CRM Task`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: authHeader() },
+    body: JSON.stringify(payload),
+  });
+
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(`CRM Task creation failed (${response.status}): ${text}`);
+  }
+  return await response.json();
+}
+
+// Author: Lijish Wilson S - 2026-05-06
+// Description: Submits a career application to ERPNext Career Inquiry via form-encoded POST
+// Linked with <-> leadController <-> extractField <-> extractExperienceFromMessage <-> stripStructuredLines
 
 async function submitCareerInquiry(form) {
   const firstName = form.firstName || form.firstname || form.fname || "";
@@ -319,16 +397,30 @@ async function submitCareerInquiry(form) {
   return data;
 }
 
+// Author: Lijish Wilson S - 2026-05-06
+// Description: Extracts a labeled field value (e.g. "LinkedIn: <value>") from a plain-text message
+// Linked with <-> submitCareerInquiry
+
 function extractField(text, label) {
   if (!text) return "";
   const m = text.match(new RegExp(`${label}:\\s*([^\\n]+)`, "i"));
   return m ? m[1].trim() : "";
 }
+
+// Author: Lijish Wilson S - 2026-05-06
+// Description: Parses years of experience from a free-text message string
+// Linked with <-> submitCareerInquiry
+
 function extractExperienceFromMessage(text) {
   if (!text) return "";
   const m = text.match(/(\d+(?:\.\d+)?)\s*(?:years?|yrs?)/i);
   return m ? m[1] : "";
 }
+
+// Author: Lijish Wilson S - 2026-05-06
+// Description: Strips structured label lines (LinkedIn, Resume Link, Portfolio) from a message before saving
+// Linked with <-> submitCareerInquiry
+
 function stripStructuredLines(text) {
   if (!text) return "";
   return text
@@ -338,4 +430,4 @@ function stripStructuredLines(text) {
     .trim();
 }
 
-export default { createLead, createEmailDraft, createMeetingNote, createNote, createEvent, submitCareerInquiry };
+export default { createLead, createEmailDraft, createMeetingNote, createNote, createEvent, createCrmTask, submitCareerInquiry };

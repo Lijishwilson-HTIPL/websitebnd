@@ -135,7 +135,7 @@ export const getBookingConfirmationEmail = (name, date, time, duration, topic, j
         <div class="schedule-card">
           <div style="margin-bottom: 20px;">
             <div class="label">Date & Time</div>
-            <div style="font-size: 20px; font-weight: 700; color: #ff7051;">${date} at ${time}</div>
+            <div style="font-size: 20px; font-weight: 700; color: #ff7051;">${date} at ${time} ET</div>
           </div>
 
           <table width="100%" cellspacing="0" cellpadding="0">

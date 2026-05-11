@@ -16,14 +16,38 @@ export const stats = {
 const DEFAULT_DURATION = 30;
 const DEFAULT_TOPIC = "Discovery Call";
 
+const tomorrowDate = () => {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  return d.toISOString().slice(0, 10);
+};
+
+// Author: Lijish Wilson S - 2026-05-06
+// Description: Extracts meeting duration from form data, falling back to the default 30 minutes
+// Linked with <-> createLead
+
 const pickDuration = (form) => {
   const d = parseInt(form.duration, 10);
   return Number.isFinite(d) && d > 0 ? d : DEFAULT_DURATION;
 };
+
+// Author: Lijish Wilson S - 2026-05-06
+// Description: Extracts meeting topic from form data, falling back to the default "Discovery Call"
+// Linked with <-> createLead
+
 const pickTopic = (form) => (form.topic && String(form.topic).trim()) || DEFAULT_TOPIC;
+
+// Author: Lijish Wilson S - 2026-05-06
+// Description: Checks whether a form submission is a career application based on orgType or interest fields
+// Linked with <-> createLead
 
 const isCareerApplication = (form) =>
   form?.orgType === "Career Application" || form?.interest === "Career Opportunity";
+
+// Author: Lijish Wilson S - 2026-05-06
+// Description: Handles lead creation from the contact form — reserves a time slot, creates a Frappe CRM lead,
+//              generates a Google Meet link, and sends a confirmation email with iCal attachment
+// Linked with <-> frappeCrmClient <-> scheduleTokenMysql <-> googleMeetClient <-> emailService <-> icalGenerator
 
 export const createLead = async (req, res) => {
   try {
@@ -145,6 +169,7 @@ export const createLead = async (req, res) => {
         } catch (eventErr) {
           logger.warn({ err: eventErr.message }, "⚠️ Failed to add Event to CRM Lead");
         }
+
       }
 
       // Send confirmation email with iCal attachment
@@ -188,6 +213,25 @@ export const createLead = async (req, res) => {
         }
       } catch (emailErr) {
         logger.warn({ err: emailErr.message }, "⚠️ Failed to send confirmation email");
+      }
+    }
+
+    // ── Always create a CRM task — meeting task if booked, follow-up otherwise ─
+    if (leadName) {
+      try {
+        await frappeCrmClient.createCrmTask(leadName, {
+          date: slotBooked ? preferredDate : tomorrowDate(),
+          time: slotBooked ? preferredTime : "09:00 AM",
+          duration: pickDuration(form),
+          topic: slotBooked ? pickTopic(form) : `Follow up with ${fullName}`,
+          joinLink: slotBooked ? joinLink : null,
+          timezone: preferredTimezone || "America/New_York",
+          name: fullName,
+          email: form.email,
+        });
+        logger.info({ leadName }, "✅ CRM Task created for lead");
+      } catch (taskErr) {
+        logger.warn({ err: taskErr.message }, "⚠️ Failed to create CRM Task for lead");
       }
     }
 

@@ -23,7 +23,7 @@ router.get("/test-email", async (req, res) => {
   }
 
   logger.info({ to: testEmail }, "🧪 Triggering test email notification...");
-  
+
   const result = await emailService.sendLeadNotificationEmail(testEmail, {
     firstName: "Test",
     lastName: "User",
