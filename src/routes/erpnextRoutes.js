@@ -3,6 +3,7 @@ import fetch from "node-fetch";
 import FormData from "form-data";
 import multer from "multer";
 import logger from "../utils/logger.js";
+import emailService from "../utils/emailService.js";
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
@@ -89,6 +90,63 @@ router.post("/erpnext/career-inquiry", express.json(), async (req, res) => {
         }
       } catch (attachErr) {
         logger.warn({ err: attachErr.message }, "ERPNext file attach error (non-fatal)");
+      }
+    }
+
+    // Step 3: Send internal notification email with the applicant summary
+    if (process.env.NOTIFICATION_EMAIL) {
+      try {
+        const b = inquiryBody || {};
+        const fullName = `${b.first_name || ""} ${b.last_name || ""}`.trim() || "(unnamed)";
+        const role = b.role_applied_for || b.role_applying_for || b.role_title || "—";
+        const phone = b.phone_number || b.mobile_number || "—";
+        const email = b.email || b.business_email || "—";
+        const yearsExp = b.years_of_experience || "—";
+        const linkedin = b.linkedin_profile_url || b.linkedin_url || "";
+        const portfolio = b.portfolio_site || b.portfolio_link || "";
+        const hearRaw = b.how_did_you_hear || "—";
+        const hear = hearRaw === "Other" && b.other_source ? `Other: ${b.other_source}` : hearRaw;
+        const aboutApplicant = b.tell_us_about_yourself || b.cover_letter || b.challenge_or_initiative || "—";
+        const resumeUrl = resume_file_url ? `${FRAPPE_URL() || ""}${resume_file_url}` : "";
+        const resumeName = resume_file_name || (resume_file_url ? resume_file_url.split("/").pop() : "");
+
+        const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({
+          "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+        }[c]));
+
+        const row = (label, valueHtml) =>
+          `<tr><td style="padding:6px 12px 6px 0;font-weight:bold;vertical-align:top;white-space:nowrap;">${label}</td><td style="padding:6px 0;">${valueHtml}</td></tr>`;
+
+        const html = `
+          <div style="font-family:Arial,sans-serif;color:#333;line-height:1.5;">
+            <p>Hi Team,</p>
+            <p>A new career application has been submitted through the website.</p>
+            <h3 style="color:#0a66c2;border-bottom:1px solid #ddd;padding-bottom:4px;">Applicant Summary</h3>
+            <table cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+              ${row("Reference:", esc(docName || "—"))}
+              ${row("Name:", esc(fullName))}
+              ${row("Email:", email !== "—" ? `<a href="mailto:${esc(email)}">${esc(email)}</a>` : "—")}
+              ${row("Phone:", esc(phone))}
+              ${row("Role applied for:", esc(role))}
+              ${row("Years of experience:", esc(yearsExp))}
+              ${row("LinkedIn:", linkedin ? `<a href="${esc(linkedin)}">${esc(linkedin)}</a>` : "—")}
+              ${row("Portfolio:", portfolio ? `<a href="${esc(portfolio)}">${esc(portfolio)}</a>` : "—")}
+              ${row("How did they hear:", esc(hear))}
+              ${row("Resume:", resumeUrl ? `<a href="${esc(resumeUrl)}">${esc(resumeName)}</a>` : "—")}
+            </table>
+            <h3 style="color:#0a66c2;border-bottom:1px solid #ddd;padding-bottom:4px;margin-top:18px;">About the applicant</h3>
+            <p style="background:#f5f7fa;padding:10px;border-radius:4px;white-space:pre-wrap;">${esc(aboutApplicant)}</p>
+            <p style="color:#888;font-size:12px;margin-top:18px;"><strong>Automated Career Application Notification</strong></p>
+          </div>
+        `;
+
+        await emailService.sendEmail({
+          to: process.env.NOTIFICATION_EMAIL,
+          subject: `New Career Application: ${fullName} — ${role}`,
+          html,
+        });
+      } catch (mailErr) {
+        logger.warn({ err: mailErr.message }, "Career application notification email failed (non-fatal)");
       }
     }
 
