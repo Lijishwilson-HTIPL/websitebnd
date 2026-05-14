@@ -153,7 +153,7 @@ async function createLead(form) {
     ...(includeSource && source ? { source } : {}),
     ...(form.message           ? { website_message: form.message } : {}),
     ...(form.interest          ? { primary_interest: form.interest } : {}),
-    ...(form.contactPreference ? { preferred_contact: form.contactPreference } : {}),
+    ...(form.contactPreference ? { preferred_contact: form.contactPreference === "Phone Call" ? "Phone" : form.contactPreference } : {}),
     ...(form.referral          ? { how_found_us: form.referral } : {}),
   });
 

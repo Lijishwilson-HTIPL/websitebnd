@@ -285,9 +285,11 @@ CORS_ORIGINS=http://localhost:3000,http://localhost:3010   # Development
 # CORS_ORIGINS=https://hephzibahtech.in                    # Production
 
 # ── Base Path ───────────────────────────────────────────────────
-BASE_PATH=                               # Development (empty)
-# BASE_PATH=/vtiger_backend_staging      # Staging
-# BASE_PATH=/vtiger_backend              # Production
+# BASE_PATH=                             # Development (empty)
+# BASE_PATH=/frappe_backend_staging      # Frappe Staging
+# BASE_PATH=/frappe_backend              # Frappe Prod
+# BASE_PATH=/vtiger_backend_staging      # Vtiger Staging
+# BASE_PATH=/vtiger_backend              # Vtiger Prod
 
 # ── Admin Dashboard ─────────────────────────────────────────────
 ADMIN_USERNAME=Admin
@@ -389,10 +391,19 @@ Log levels: `info` for normal requests, `warn` for upstream errors (e.g. Frappe 
 
 ## Environments Quick Reference
 
-| Variable | Development | Staging | Production |
-|---|---|---|---|
-| `PORT` | `5010` | `5010` | `5005` |
-| `CORS_ORIGINS` | `localhost:3000,3010` | `staging.hephzibahtech.in` | `hephzibahtech.in` |
-| `BASE_PATH` | *(empty)* | `/vtiger_backend_staging` | `/vtiger_backend` |
-| `DATABASE_URL` | `…/htdb` | `…/htdb_staging` | `…/htdb_prod` |
-| `FRAPPE_URL` | `http://127.0.0.1:8000` | `http://34.172.62.72:8000` | `http://34.172.62.72:8000` |
+Four named deployment targets are supported. Only one block per section should be uncommented in `.env` at a time.
+
+| Variable | Development | Frappe Staging | Frappe Prod | Vtiger Staging | Vtiger Prod |
+|---|---|---|---|---|---|
+| `PORT` | `5010` | `5010` | `5005` | `5010` | `5005` |
+| `CORS_ORIGINS` | `localhost:3000,3010` | `staging.hephzibahtech.in` | `hephzibahtech.in` | `staging.hephzibahtech.in` | `hephzibahtech.in` |
+| `BASE_PATH` | *(empty)* | `/frappe_backend_staging` | `/frappe_backend` | `/vtiger_backend_staging` | `/vtiger_backend` |
+| `DATABASE_URL` | `…/htdb` | `…/htdb_staging` | `…/vtiger_backend` | `…/htdb_staging` | `…/vtiger_backend` |
+| `FRAPPE_URL` | `http://127.0.0.1:8000` | `http://34.172.62.72:8000` | `http://34.172.62.72:8000` | `http://34.172.62.72:8000` | `http://34.172.62.72:8000` |
+
+### Switching environments
+
+1. Open `.env`.
+2. Comment out the currently active lines.
+3. Uncomment the block labelled with your target (e.g. `# frappe-staging`).
+4. Restart the server.
